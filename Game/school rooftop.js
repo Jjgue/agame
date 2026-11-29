@@ -72,6 +72,11 @@ const hugOptionBtn = document.getElementById('hugOptionBtn');
 const holdOptionBtn = document.getElementById('holdOptionBtn');
 const kissOptionBtn = document.getElementById('kissOptionBtn');
 
+if (hugOptionBtn) {
+    hugOptionBtn.classList.add('hidden');
+    hugOptionBtn.style.display = 'none';
+}
+
 const requestModal = document.getElementById('requestModal');
 const requestMessage = document.getElementById('requestMessage');
 const acceptRequestBtn = document.getElementById('acceptRequestBtn');
@@ -107,6 +112,8 @@ let myRole = null;
 let channel = null;
 let pendingRequest = null;
 let activeAction = null;
+let coupleKissState = null;
+let holdSyncState = null;
 let isCapturingPhotos = false;
 let isTransitioningEdge = false;
 let isExportingPhotoFrame = false;
@@ -126,6 +133,8 @@ const charSize = 130;
 const charHeight = 340;
 const jcharSize = 120;
 const jcharHeight = 320;
+const coupleKissSize = 240;
+const coupleKissHeight = 340;
 
 function normalizeOutfitName(rawOutfit) {
     if (!rawOutfit) return null;
@@ -169,6 +178,40 @@ function getSpritePath(role, outfit, poseOrState = 'stand') {
     return `${SPRITE_BASE_PATH}${prefix}_${outfitSlug}_${suffix}.${ext}`;
 }
 
+function getCoupleKissSpritePath(outfit) {
+    const normalizedOutfit = normalizeOutfitName(outfit) || 'Home';
+    const outfitSlug = OUTFIT_SLUGS[normalizedOutfit] || 'home';
+    return `${SPRITE_BASE_PATH}JA_${outfitSlug}_kiss.PNG`;
+}
+
+function getHoldSpritePath(role, outfit) {
+    const prefix = ROLE_SPRITE_PREFIX[role] || role;
+    const normalizedOutfit = normalizeOutfitName(outfit) || 'Home';
+    const outfitSlug = OUTFIT_SLUGS[normalizedOutfit] || 'home';
+    return `${SPRITE_BASE_PATH}${prefix}_${outfitSlug}_hold.PNG`;
+}
+
+const coupleKissSprite = {
+    x: 0,
+    y: floorY - coupleKissHeight,
+    width: coupleKissSize,
+    height: coupleKissHeight,
+    image: new Image(),
+    src: ''
+};
+
+function setCoupleKissImage(outfit) {
+    const primarySrc = getCoupleKissSpritePath(outfit);
+    const fallbackSrc = primarySrc.replace(/\.PNG$/, '.png');
+    coupleKissSprite.src = primarySrc;
+    coupleKissSprite.image.onerror = () => {
+        if (coupleKissSprite.image.src !== new URL(fallbackSrc, window.location.href).href) {
+            coupleKissSprite.image.src = fallbackSrc;
+        }
+    };
+    coupleKissSprite.image.src = primarySrc;
+}
+
 const characters = {
     A: {
         x: SPAWN_X_A,
@@ -181,7 +224,8 @@ const characters = {
         hasImage: false,
         spriteData: null,
         outfit: loadSavedOutfit('A'),
-        selfEmote: null
+        selfEmote: null,
+        hidden: false
     },
     B: {
         x: SPAWN_X_B,
@@ -194,7 +238,8 @@ const characters = {
         hasImage: false,
         spriteData: null,
         outfit: loadSavedOutfit('B'),
-        selfEmote: null
+        selfEmote: null,
+        hidden: false
     }
 };
 
@@ -291,6 +336,41 @@ function pruneAndNormalizeSelfMenu() {
 
 pruneAndNormalizeSelfMenu();
 
+const stopHoldBtn = (() => {
+    const existing =
+        document.getElementById('stopHoldBtn') ||
+        document.querySelector('[data-stop-hold]');
+    if (existing) {
+        existing.textContent = 'Stop holding hands';
+        existing.classList.add('hidden');
+        return existing;
+    }
+
+    const btn = document.createElement('button');
+    btn.id = 'stopHoldBtn';
+    btn.type = 'button';
+    btn.textContent = 'Stop holding hands';
+    btn.className = 'hidden';
+
+    if (actionMenu && actionMenu.parentElement) {
+        actionMenu.parentElement.insertBefore(btn, actionMenu.nextSibling);
+    } else if (gameScreen) {
+        gameScreen.appendChild(btn);
+    } else {
+        document.body.appendChild(btn);
+    }
+    return btn;
+})();
+
+function syncStopHoldButton() {
+    if (!stopHoldBtn) return;
+    if (activeAction === 'hold' && myRole) {
+        stopHoldBtn.classList.remove('hidden');
+    } else {
+        stopHoldBtn.classList.add('hidden');
+    }
+}
+
 function getPhotoFrameRect() {
     const width = Math.min(PHOTO_BOX_WIDTH, ZONE_PHOTO_MAX - ZONE_PHOTO_MIN - 40);
     const height = Math.min(PHOTO_BOX_HEIGHT, Math.max(120, floorY - 40));
@@ -319,6 +399,7 @@ function syncFloorToWorld() {
     floorY = Math.max(120, Math.round(worldHeight * 0.85));
     characters.A.y = floorY - characters.A.height;
     characters.B.y = floorY - characters.B.height;
+    coupleKissSprite.y = floorY - coupleKissSprite.height;
 }
 
 function resizeCanvasToDeviceHeight() {
@@ -339,17 +420,42 @@ const resizeObserver = new ResizeObserver(() => {
 resizeObserver.observe(canvasWrap);
 
 function updateBanner() {
-    if (!activeAction) {
-        interactionBanner.textContent = '';
+    syncStopHoldButton();
+
+    if (coupleKissState) {
+        if (interactionBanner) {
+            interactionBanner.textContent = '[Kissing — Move Left/Right to stand back up]';
+        }
         return;
     }
+
+    if (!activeAction) {
+        if (interactionBanner) interactionBanner.textContent = '';
+        return;
+    }
+
+    if (activeAction === 'hold') {
+        const holdingLeft = holdSyncState && holdSyncState.leftA && holdSyncState.leftB;
+        const holdingRight = holdSyncState && holdSyncState.rightA && holdSyncState.rightB;
+        const syncNote = holdingLeft
+            ? 'Moving Left together'
+            : holdingRight
+            ? 'Moving Right together'
+            : 'Hold Left or Right together to move';
+        if (interactionBanner) {
+            interactionBanner.textContent = `[Holding hands — ${syncNote} • Click "Stop holding hands" to exit]`;
+        }
+        return;
+    }
+
     const labels = {
-        hug: 'Hugging',
         hold: 'Holding',
         kiss: 'Kissing'
     };
     const verb = labels[activeAction] || activeAction;
-    interactionBanner.textContent = `[${verb} — Move Left/Right to release]`;
+    if (interactionBanner) {
+        interactionBanner.textContent = `[${verb} — Move Left/Right to release]`;
+    }
 }
 
 function getPlayerCenterX() {
@@ -390,6 +496,12 @@ function syncContextualUI() {
         }
     }
 
+    if (activeAction !== 'hold' && !isTargetInReach() && actionMenu) {
+        actionMenu.classList.add('hidden');
+    }
+
+    syncStopHoldButton();
+
     if (zoneDisplay) {
         zoneDisplay.textContent = inPhoto ? 'Zone: 0–980 (Photoshoot)' : '';
     }
@@ -421,8 +533,163 @@ function broadcastMove() {
         x: activeChar.x,
         spriteData: activeChar.spriteData,
         outfit: activeChar.outfit,
-        selfEmote: activeChar.selfEmote
+        selfEmote: activeChar.selfEmote,
+        hidden: activeChar.hidden
     });
+}
+
+function restoreStandingSprites() {
+    characters.A.hidden = false;
+    characters.B.hidden = false;
+    applyCharacterSprite('A', { outfit: characters.A.outfit, pose: 'stand' });
+    applyCharacterSprite('B', { outfit: characters.B.outfit, pose: 'stand' });
+}
+
+function endCoupleKissAndUnhide(movedByRole = null) {
+    if (!coupleKissState) return;
+    const kissOutfit = coupleKissState.outfit;
+    coupleKissState = null;
+
+    characters.A.hidden = false;
+    characters.B.hidden = false;
+
+    if (characters.A.selfEmote === 'Kiss') characters.A.selfEmote = null;
+    if (characters.B.selfEmote === 'Kiss') characters.B.selfEmote = null;
+
+    applyCharacterSprite('A', { outfit: characters.A.outfit || kissOutfit, pose: 'stand' });
+    applyCharacterSprite('B', { outfit: characters.B.outfit || kissOutfit, pose: 'stand' });
+
+    if (activeAction === 'kiss') {
+        activeAction = null;
+    }
+    updateBanner();
+
+    if (movedByRole && movedByRole === myRole) {
+        sendEvent('couple_kiss_end', {
+            from: myRole,
+            xA: characters.A.x,
+            xB: characters.B.x,
+            outfitA: characters.A.outfit,
+            outfitB: characters.B.outfit
+        });
+    }
+}
+
+function startCoupleKiss(initiatorRole, outfitOverride = null) {
+    const otherRole = getOtherRole(initiatorRole);
+    const chosenOutfit =
+        normalizeOutfitName(outfitOverride) ||
+        characters[initiatorRole].outfit ||
+        characters[otherRole].outfit ||
+        'Home';
+
+    characters[initiatorRole].outfit = chosenOutfit;
+    characters[otherRole].outfit = chosenOutfit;
+    saveOutfit(initiatorRole, chosenOutfit);
+    saveOutfit(otherRole, chosenOutfit);
+
+    const midX = (characters.A.x + characters.A.width / 2 + (characters.B.x + characters.B.width / 2)) / 2;
+    coupleKissSprite.x = midX - coupleKissSprite.width / 2;
+    coupleKissSprite.y = floorY - coupleKissSprite.height;
+    setCoupleKissImage(chosenOutfit);
+
+    characters.A.hidden = true;
+    characters.B.hidden = true;
+    activeAction = 'kiss';
+    coupleKissState = {
+        outfit: chosenOutfit,
+        initiator: initiatorRole
+    };
+    updateBanner();
+}
+
+function positionCharactersSideBySideTouching() {
+    const midCenter =
+        (characters.A.x + characters.A.width / 2 + (characters.B.x + characters.B.width / 2)) / 2;
+    const totalWidth = characters.A.width + characters.B.width;
+    let startX = midCenter - totalWidth / 2;
+
+    if (startX < WALL_LEFT) {
+        startX = WALL_LEFT;
+    }
+    if (startX + totalWidth > WALL_RIGHT) {
+        startX = WALL_RIGHT - totalWidth;
+    }
+
+    characters.A.x = startX;
+    characters.B.x = startX + characters.A.width;
+    clampToWalls(characters.A);
+    clampToWalls(characters.B);
+}
+
+function startSynchronizedHold() {
+    if (coupleKissState) {
+        endCoupleKissAndUnhide();
+    }
+
+    positionCharactersSideBySideTouching();
+    activeAction = 'hold';
+    holdSyncState = {
+        leftA: false,
+        leftB: false,
+        rightA: false,
+        rightB: false
+    };
+
+    characters.A.hidden = false;
+    characters.B.hidden = false;
+
+    const srcA = getHoldSpritePath('A', characters.A.outfit);
+    const srcB = getHoldSpritePath('B', characters.B.outfit);
+    const altA = srcA.replace(/\.PNG$/, '.png');
+    const altB = srcB.replace(/\.PNG$/, '.png');
+
+    characters.A.spriteData = null;
+    characters.B.spriteData = null;
+
+    characters.A.image.onerror = () => {
+        if (characters.A.image.src !== new URL(altA, window.location.href).href) {
+            characters.A.image.src = altA;
+        } else {
+            applyCharacterSprite('A', { outfit: characters.A.outfit, pose: 'stand' });
+        }
+    };
+    characters.B.image.onerror = () => {
+        if (characters.B.image.src !== new URL(altB, window.location.href).href) {
+            characters.B.image.src = altB;
+        } else {
+            applyCharacterSprite('B', { outfit: characters.B.outfit, pose: 'stand' });
+        }
+    };
+
+    characters.A.image.src = srcA;
+    characters.B.image.src = srcB;
+
+    updateBanner();
+    syncContextualUI();
+}
+
+function stopSynchronizedHold(broadcastToOther = true) {
+    if (activeAction !== 'hold') return;
+    activeAction = null;
+    holdSyncState = null;
+    keys.left = false;
+    keys.right = false;
+
+    restoreStandingSprites();
+    updateBanner();
+    syncContextualUI();
+
+    if (broadcastToOther && myRole) {
+        sendEvent('hold_stop', {
+            from: myRole,
+            xA: characters.A.x,
+            xB: characters.B.x,
+            outfitA: characters.A.outfit,
+            outfitB: characters.B.outfit
+        });
+        sendEvent('action_release', { from: myRole });
+    }
 }
 
 function onSelfActionSelected(rawAction) {
@@ -458,9 +725,18 @@ function onSelfActionSelected(rawAction) {
 
 function releaseActiveAction() {
     if (!activeAction || !myRole) return;
+
+    if (activeAction === 'hold') {
+        return;
+    }
+
+    if (coupleKissState) {
+        endCoupleKissAndUnhide(myRole);
+        return;
+    }
+
     activeAction = null;
-    applyCharacterSprite('A', { outfit: characters.A.outfit, pose: 'stand' });
-    applyCharacterSprite('B', { outfit: characters.B.outfit, pose: 'stand' });
+    restoreStandingSprites();
     updateBanner();
     sendEvent('action_release', { from: myRole });
 }
@@ -626,7 +902,13 @@ function navigateToRightEdge() {
     if (isTransitioningEdge || !myRole) return;
     isTransitioningEdge = true;
 
-    releaseActiveAction();
+    if (activeAction === 'hold') {
+        stopSynchronizedHold(true);
+    } else if (coupleKissState) {
+        endCoupleKissAndUnhide(myRole);
+    } else {
+        releaseActiveAction();
+    }
     hideAllMenus();
     keys.left = false;
     keys.right = false;
@@ -659,14 +941,24 @@ try {
                 const target = characters[payload.role];
                 if (!target) return;
 
-                target.x = payload.x;
-                clampToWalls(target);
+                if (coupleKissState && Math.abs(target.x - payload.x) > 0.5) {
+                    characters[payload.role].x = payload.x;
+                    clampToWalls(characters[payload.role]);
+                    endCoupleKissAndUnhide();
+                } else {
+                    target.x = payload.x;
+                    clampToWalls(target);
+                }
+
+                if (payload.hidden !== undefined) {
+                    target.hidden = payload.hidden;
+                }
 
                 const incomingOutfit = normalizeOutfitName(payload.outfit);
                 if (incomingOutfit && target.outfit !== incomingOutfit) {
                     target.outfit = incomingOutfit;
                     saveOutfit(payload.role, incomingOutfit);
-                    if (!target.spriteData) {
+                    if (!target.spriteData && activeAction !== 'hold') {
                         applyCharacterSprite(payload.role, { outfit: incomingOutfit, pose: 'stand' });
                     }
                 }
@@ -715,29 +1007,100 @@ try {
             })
             .on('broadcast', { event: 'action_request' }, ({ payload }) => {
                 if (!myRole || payload.to !== myRole) return;
+                if (payload.action === 'hug') return;
                 pendingRequest = payload;
                 const actionLabel = ROLE_TITLES[payload.from] || payload.from;
-                requestMessage.textContent = `${actionLabel} wants to ${payload.action} you. Accept?`;
-                requestModal.classList.remove('hidden');
+                if (requestMessage) {
+                    requestMessage.textContent = `${actionLabel} wants to ${payload.action} you. Accept?`;
+                }
+                if (requestModal) requestModal.classList.remove('hidden');
             })
             .on('broadcast', { event: 'action_response' }, ({ payload }) => {
                 if (!myRole || payload.to !== myRole) return;
                 const senderLabel = ROLE_TITLES[payload.from] || payload.from;
                 if (payload.accepted) {
-                    activeAction = payload.action;
-                    updateBanner();
+                    if (payload.action === 'kiss') {
+                        startCoupleKiss(myRole, characters[myRole].outfit);
+                    } else if (payload.action === 'hold') {
+                        startSynchronizedHold();
+                    } else {
+                        activeAction = payload.action;
+                        updateBanner();
+                    }
                 } else {
-                    interactionBanner.textContent = `[${senderLabel} declined ${payload.action}]`;
+                    if (interactionBanner) {
+                        interactionBanner.textContent = `[${senderLabel} declined ${payload.action}]`;
+                    }
                     setTimeout(() => {
-                        if (!activeAction) interactionBanner.textContent = '';
+                        if (!activeAction && !coupleKissState && interactionBanner) {
+                            interactionBanner.textContent = '';
+                        }
                     }, 2000);
                 }
             })
+            .on('broadcast', { event: 'couple_kiss_end' }, ({ payload }) => {
+                if (!myRole || payload.from === myRole) return;
+                if (typeof payload.xA === 'number') {
+                    characters.A.x = payload.xA;
+                    clampToWalls(characters.A);
+                }
+                if (typeof payload.xB === 'number') {
+                    characters.B.x = payload.xB;
+                    clampToWalls(characters.B);
+                }
+                if (payload.outfitA) characters.A.outfit = payload.outfitA;
+                if (payload.outfitB) characters.B.outfit = payload.outfitB;
+                endCoupleKissAndUnhide();
+            })
+            .on('broadcast', { event: 'hold_input' }, ({ payload }) => {
+                if (!myRole || activeAction !== 'hold') return;
+                if (!holdSyncState) {
+                    holdSyncState = { leftA: false, leftB: false, rightA: false, rightB: false };
+                }
+                if (payload.role === 'A') {
+                    holdSyncState.leftA = Boolean(payload.left);
+                    holdSyncState.rightA = Boolean(payload.right);
+                } else if (payload.role === 'B') {
+                    holdSyncState.leftB = Boolean(payload.left);
+                    holdSyncState.rightB = Boolean(payload.right);
+                }
+                updateBanner();
+            })
+            .on('broadcast', { event: 'hold_step' }, ({ payload }) => {
+                if (!myRole || payload.from === myRole || activeAction !== 'hold') return;
+                if (typeof payload.xA === 'number') {
+                    characters.A.x = payload.xA;
+                    clampToWalls(characters.A);
+                }
+                if (typeof payload.xB === 'number') {
+                    characters.B.x = payload.xB;
+                    clampToWalls(characters.B);
+                }
+                syncContextualUI();
+            })
+            .on('broadcast', { event: 'hold_stop' }, ({ payload }) => {
+                if (!myRole || payload.from === myRole) return;
+                if (typeof payload.xA === 'number') {
+                    characters.A.x = payload.xA;
+                    clampToWalls(characters.A);
+                }
+                if (typeof payload.xB === 'number') {
+                    characters.B.x = payload.xB;
+                    clampToWalls(characters.B);
+                }
+                if (payload.outfitA) characters.A.outfit = payload.outfitA;
+                if (payload.outfitB) characters.B.outfit = payload.outfitB;
+                stopSynchronizedHold(false);
+            })
             .on('broadcast', { event: 'action_release' }, ({ payload }) => {
                 if (!myRole || payload.from === myRole) return;
+                if (activeAction === 'hold') return;
+                if (coupleKissState) {
+                    endCoupleKissAndUnhide();
+                    return;
+                }
                 activeAction = null;
-                applyCharacterSprite('A', { outfit: characters.A.outfit, pose: 'stand' });
-                applyCharacterSprite('B', { outfit: characters.B.outfit, pose: 'stand' });
+                restoreStandingSprites();
                 updateBanner();
             })
             .subscribe((status) => {
@@ -784,6 +1147,7 @@ function startGame(role) {
     if (passwordModal) passwordModal.classList.add('hidden');
     if (startScreen) startScreen.classList.add('hidden');
     if (gameScreen) gameScreen.classList.remove('hidden');
+    syncStopHoldButton();
     requestAnimationFrame(() => {
         resizeCanvasToDeviceHeight();
         centerCameraOnPlayer(role);
@@ -793,12 +1157,19 @@ function startGame(role) {
 }
 
 function logoutGame() {
-    releaseActiveAction();
+    if (activeAction === 'hold') {
+        stopSynchronizedHold(true);
+    } else if (coupleKissState) {
+        endCoupleKissAndUnhide(myRole);
+    } else {
+        releaseActiveAction();
+    }
     hideAllMenus();
     keys.left = false;
     keys.right = false;
     myRole = null;
     isTransitioningEdge = false;
+    syncStopHoldButton();
     if (nightBtn) nightBtn.classList.add('hidden');
     localStorage.removeItem('playerRole');
     sessionStorage.removeItem('playerRole');
@@ -869,6 +1240,12 @@ if (logoutBtn) {
     logoutBtn.addEventListener('click', logoutGame);
 }
 
+if (stopHoldBtn) {
+    stopHoldBtn.addEventListener('click', () => {
+        stopSynchronizedHold(true);
+    });
+}
+
 if (clickBtn) {
     clickBtn.addEventListener('click', () => {
         handleClickAction();
@@ -898,6 +1275,7 @@ if (closePhotoModalBtn) {
 }
 
 function sendTargetRequest(actionType) {
+    if (actionType === 'hug') return;
     if (!myRole || !isTargetInReach()) return;
     if (actionMenu) actionMenu.classList.add('hidden');
     sendEvent('action_request', {
@@ -908,7 +1286,11 @@ function sendTargetRequest(actionType) {
 }
 
 if (hugOptionBtn) {
-    hugOptionBtn.addEventListener('click', () => sendTargetRequest('hug'));
+    hugOptionBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        hugOptionBtn.classList.add('hidden');
+        hugOptionBtn.style.display = 'none';
+    });
 }
 if (holdOptionBtn) {
     holdOptionBtn.addEventListener('click', () => sendTargetRequest('hold'));
@@ -922,9 +1304,17 @@ if (acceptRequestBtn) {
         if (!pendingRequest) return;
         const req = pendingRequest;
         pendingRequest = null;
-        requestModal.classList.add('hidden');
-        activeAction = req.action;
-        updateBanner();
+        if (requestModal) requestModal.classList.add('hidden');
+
+        if (req.action === 'kiss') {
+            startCoupleKiss(req.from, characters[myRole].outfit);
+        } else if (req.action === 'hold') {
+            startSynchronizedHold();
+        } else {
+            activeAction = req.action;
+            updateBanner();
+        }
+
         sendEvent('action_response', {
             from: myRole,
             to: req.from,
@@ -939,7 +1329,7 @@ if (declineRequestBtn) {
         if (!pendingRequest) return;
         const req = pendingRequest;
         pendingRequest = null;
-        requestModal.classList.add('hidden');
+        if (requestModal) requestModal.classList.add('hidden');
         sendEvent('action_response', {
             from: myRole,
             to: req.from,
@@ -958,9 +1348,23 @@ canvas.addEventListener('click', (e) => {
     const worldClickX = (e.clientX - rect.left) * scaleX + cameraX;
     const worldClickY = (e.clientY - rect.top) * scaleY;
 
+    if (coupleKissState) {
+        if (
+            worldClickX >= coupleKissSprite.x &&
+            worldClickX <= coupleKissSprite.x + coupleKissSprite.width &&
+            worldClickY >= coupleKissSprite.y &&
+            worldClickY <= coupleKissSprite.y + coupleKissSprite.height
+        ) {
+            hideAllMenus();
+            if (selfMenu) selfMenu.classList.remove('hidden');
+        }
+        return;
+    }
+
     if (isTargetInReach()) {
         const target = characters[getOtherRole(myRole)];
         if (
+            !target.hidden &&
             worldClickX >= target.x &&
             worldClickX <= target.x + target.width &&
             worldClickY >= target.y &&
@@ -974,6 +1378,7 @@ canvas.addEventListener('click', (e) => {
 
     const me = characters[myRole];
     if (
+        !me.hidden &&
         worldClickX >= me.x &&
         worldClickX <= me.x + me.width &&
         worldClickY >= me.y &&
@@ -1002,17 +1407,55 @@ if (spriteUpload) {
 }
 
 const keys = { left: false, right: false };
+let lastSentHoldKeySignature = '';
+
+function broadcastHoldInputIfChanged() {
+    if (!myRole || activeAction !== 'hold') return;
+    if (!holdSyncState) {
+        holdSyncState = { leftA: false, leftB: false, rightA: false, rightB: false };
+    }
+    if (myRole === 'A') {
+        holdSyncState.leftA = keys.left;
+        holdSyncState.rightA = keys.right;
+    } else if (myRole === 'B') {
+        holdSyncState.leftB = keys.left;
+        holdSyncState.rightB = keys.right;
+    }
+
+    const sig = `${keys.left}:${keys.right}`;
+    if (sig !== lastSentHoldKeySignature) {
+        lastSentHoldKeySignature = sig;
+        sendEvent('hold_input', {
+            role: myRole,
+            left: keys.left,
+            right: keys.right
+        });
+        updateBanner();
+    }
+}
 
 window.addEventListener('keydown', (e) => {
     if (!myRole) return;
-    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
-    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+        keys.left = true;
+        broadcastHoldInputIfChanged();
+    }
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+        keys.right = true;
+        broadcastHoldInputIfChanged();
+    }
 });
 
 window.addEventListener('keyup', (e) => {
     if (!myRole) return;
-    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
-    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+        keys.left = false;
+        broadcastHoldInputIfChanged();
+    }
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+        keys.right = false;
+        broadcastHoldInputIfChanged();
+    }
 });
 
 const bindButton = (btn, dir) => {
@@ -1020,16 +1463,20 @@ const bindButton = (btn, dir) => {
     btn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         keys[dir] = true;
+        broadcastHoldInputIfChanged();
     });
     btn.addEventListener('pointerup', (e) => {
         e.preventDefault();
         keys[dir] = false;
+        broadcastHoldInputIfChanged();
     });
     btn.addEventListener('pointerleave', () => {
         keys[dir] = false;
+        broadcastHoldInputIfChanged();
     });
     btn.addEventListener('pointercancel', () => {
         keys[dir] = false;
+        broadcastHoldInputIfChanged();
     });
 };
 
@@ -1042,27 +1489,99 @@ function update() {
     const activeChar = characters[myRole];
     let moved = false;
 
-    if (keys.left || keys.right) {
-        if (activeAction) {
-            releaseActiveAction();
+    if (activeAction === 'hold') {
+        if (!holdSyncState) {
+            holdSyncState = { leftA: false, leftB: false, rightA: false, rightB: false };
         }
-        hideAllMenus();
-    }
+        if (myRole === 'A') {
+            holdSyncState.leftA = keys.left;
+            holdSyncState.rightA = keys.right;
+        } else if (myRole === 'B') {
+            holdSyncState.leftB = keys.left;
+            holdSyncState.rightB = keys.right;
+        }
 
-    if (keys.left) {
-        activeChar.x -= activeChar.speed;
-        moved = true;
-    }
-    if (keys.right) {
-        activeChar.x += activeChar.speed;
-        moved = true;
-    }
+        const bothLeft = holdSyncState.leftA && holdSyncState.leftB;
+        const bothRight = holdSyncState.rightA && holdSyncState.rightB;
+        const stepSpeed = Math.min(characters.A.speed, characters.B.speed);
+        const totalPairWidth = characters.A.width + characters.B.width;
 
-    if (checkRightEdgeTransition(activeChar)) {
+        if (bothLeft && !bothRight) {
+            const minStartX = WALL_LEFT;
+            const currentStartX = Math.min(characters.A.x, characters.B.x);
+            const nextStartX = Math.max(minStartX, currentStartX - stepSpeed);
+            if (nextStartX !== currentStartX) {
+                characters.A.x = nextStartX;
+                characters.B.x = nextStartX + characters.A.width;
+                clampToWalls(characters.A);
+                clampToWalls(characters.B);
+                moved = true;
+            }
+        } else if (bothRight && !bothLeft) {
+            const maxStartX = WALL_RIGHT - totalPairWidth;
+            const currentStartX = Math.min(characters.A.x, characters.B.x);
+            const nextStartX = Math.min(maxStartX, currentStartX + stepSpeed);
+            if (nextStartX !== currentStartX) {
+                characters.A.x = nextStartX;
+                characters.B.x = nextStartX + characters.A.width;
+                clampToWalls(characters.A);
+                clampToWalls(characters.B);
+                moved = true;
+            }
+        }
+
+        if (checkRightEdgeTransition(characters.A) || checkRightEdgeTransition(characters.B)) {
+            return;
+        }
+
+        if (moved) {
+            syncContextualUI();
+            sendEvent('hold_step', {
+                from: myRole,
+                xA: characters.A.x,
+                xB: characters.B.x
+            });
+        }
+
+        centerCameraOnPlayer(myRole);
         return;
     }
 
-    clampToWalls(activeChar);
+    if (keys.left || keys.right) {
+        if (coupleKissState) {
+            if (keys.left) {
+                activeChar.x -= activeChar.speed;
+                moved = true;
+            }
+            if (keys.right) {
+                activeChar.x += activeChar.speed;
+                moved = true;
+            }
+            if (checkRightEdgeTransition(activeChar)) {
+                return;
+            }
+            clampToWalls(activeChar);
+            endCoupleKissAndUnhide(myRole);
+        } else {
+            if (activeAction) {
+                releaseActiveAction();
+            }
+            hideAllMenus();
+
+            if (keys.left) {
+                activeChar.x -= activeChar.speed;
+                moved = true;
+            }
+            if (keys.right) {
+                activeChar.x += activeChar.speed;
+                moved = true;
+            }
+            if (checkRightEdgeTransition(activeChar)) {
+                return;
+            }
+            clampToWalls(activeChar);
+        }
+    }
 
     if (moved) {
         syncContextualUI();
@@ -1073,6 +1592,7 @@ function update() {
 }
 
 function drawCharacter(charObj, isClickableTarget) {
+    if (charObj.hidden) return;
     const screenX = charObj.x - cameraX;
 
     if (charObj.image && charObj.image.complete && charObj.image.naturalWidth > 0) {
@@ -1098,6 +1618,40 @@ function drawCharacter(charObj, isClickableTarget) {
         ctx.textAlign = 'center';
         ctx.fillText(statusParts.join(' • '), screenX + charObj.width / 2, charObj.y - 10);
     }
+}
+
+function drawCoupleKissSprite() {
+    if (!coupleKissState) return;
+    coupleKissSprite.y = floorY - coupleKissSprite.height;
+    const screenX = coupleKissSprite.x - cameraX;
+
+    if (
+        coupleKissSprite.image &&
+        coupleKissSprite.image.complete &&
+        coupleKissSprite.image.naturalWidth > 0
+    ) {
+        ctx.drawImage(
+            coupleKissSprite.image,
+            screenX,
+            coupleKissSprite.y,
+            coupleKissSprite.width,
+            coupleKissSprite.height
+        );
+    } else {
+        ctx.fillStyle = '#000000';
+        ctx.font = 'bold 16px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('KISS', screenX + coupleKissSprite.width / 2, coupleKissSprite.y + coupleKissSprite.height / 2);
+    }
+
+    ctx.fillStyle = '#000000';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(
+        `KISS (${coupleKissState.outfit})`,
+        screenX + coupleKissSprite.width / 2,
+        coupleKissSprite.y - 10
+    );
 }
 
 function drawPhotoFrameRectangle(viewWidth) {
@@ -1203,6 +1757,7 @@ function draw() {
 
     drawCharacter(characters.A, otherRole === 'A' && nearOther);
     drawCharacter(characters.B, otherRole === 'B' && nearOther);
+    drawCoupleKissSprite();
 
     drawPhotoFrameRectangle(viewWidth);
 

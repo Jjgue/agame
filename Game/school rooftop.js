@@ -29,9 +29,9 @@ const PARTY_PLANNER_PASSWORD = 'Jupee123';
 const RIGHT_EDGE_URL = 'school.html';
 const LOGOUT_INDEX_URL = '../index.html';
 
-const DAY_BG_SRC = 'photo/rooftop_bg.png';
-const NIGHT_BG_SRC = 'photo/rooftop_night.png';
-const ROOFTOP_PEOPLE_SRC = 'photo/rooftop_people.png';
+const DAY_BG_SRC = 'photo/rooftop_bg.PNG';
+const NIGHT_BG_SRC = 'photo/rooftop_night.PNG';
+const ROOFTOP_PEOPLE_SRC = 'photo/rooftop_people.PNG';
 
 const startScreen = document.getElementById('startScreen');
 const gameScreen = document.getElementById('gameScreen');

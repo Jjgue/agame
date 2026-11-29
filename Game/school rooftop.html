@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>School rooftop</title>
+    <link rel="stylesheet" href="agame.css">
+</head>
+<body data-page="rooftop">
+    <div id="startScreen" class="start-screen hidden">
+        <h2>Select Your Character</h2>
+        <div class="role-buttons">
+            <button id="selectABtn">Play as A</button>
+            <button id="selectBBtn">Play as B</button>
+        </div>
+    </div>
+
+    <div id="gameScreen" class="game-screen">
+       <div class="header-info">
+        <button id="nightBtn" class="hidden">night</button>
+    <div class="status-group">
+        <span id="roleDisplay">Playing as: </span>
+        <span id="statusText">(Connecting...)</span>
+        <span id="zoneDisplay" class="zone-display"></span>
+        <span id="interactionBanner" class="interaction-banner"></span>
+    </div>
+    <button id="logoutBtn">Logout</button>
+</div>
+
+        <div id="canvasWrap" class="canvas-wrap">
+            <canvas id="gameCanvas" width="960" height="400"></canvas>
+
+            <div id="countdownBadge" class="countdown-badge hidden"></div>
+
+            <button id="takePhotoBtn" class="take-photo-btn">Take a Photo</button>
+
+            <div id="zoneMenu" class="zone-menu hidden">
+                <button id="schoolOptionBtn">School</button>
+                <button id="airportOptionBtn">Airport</button>
+            </div>
+
+            <div id="selfMenu" class="self-menu hidden">
+                <button class="self-action-btn" data-action="Dance">Dance</button>
+                <button class="self-action-btn" data-action="Tongue out">Tongue out</button>
+                <button class="self-action-btn" data-action="Smile">Smile</button>
+                <button class="self-action-btn" data-action="Smirk">Smirk</button>
+                <button class="self-action-btn" data-action="Kiss">Kiss</button>
+            </div>
+
+            <div id="actionMenu" class="action-menu hidden">
+                <button id="hugOptionBtn">Hug</button>
+                <button id="holdOptionBtn">Hold</button>
+                <button id="kissOptionBtn">Kiss</button>
+            </div>
+
+            <div id="requestModal" class="request-modal hidden">
+                <p id="requestMessage"></p>
+                <div class="modal-buttons">
+                    <button id="acceptRequestBtn">Yes</button>
+                    <button id="declineRequestBtn">No</button>
+                </div>
+            </div>
+
+            <div id="photoModal" class="photo-modal hidden">
+                <div class="photo-modal-card">
+                    <h3>Photo Strip (3 Shots)</h3>
+                    <div class="photo-preview-scroll">
+                        <img id="stackedPhotoPreview" alt="Stacked 3-photo strip">
+                    </div>
+                    <div class="photo-modal-actions">
+                        <a id="downloadPhotoBtn" download="rooftop-strip.png" class="download-link">Download Photo</a>
+                        <button id="closePhotoModalBtn">Close</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="controls">
+            <button id="leftBtn">Left</button>
+            <button id="clickBtn">Click</button>
+            <button id="rightBtn">Right</button>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="school rooftop.js"></script>
+</body>
+</html>
